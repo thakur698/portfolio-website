@@ -1,49 +1,56 @@
 (() => {
+  // ---------- Scroll-scrubbed portrait video ----------
+  // 240 source frames. Phones, Save-Data and slow connections get every other frame at 1280px;
+  // everyone else gets all frames at 1600px. Frames arrive coarse-to-fine, so scrubbing works
+  // almost immediately and sharpens as the rest come in.
   const TOTAL_FRAMES = 240;
   const canvas = document.getElementById('canvas');
-  const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+  const ctx = canvas.getContext('2d', { alpha: false });
   const loader = document.getElementById('loader');
   const loaderBar = document.getElementById('loader-bar');
 
-  // Image storage and loading state
+  const connection = navigator.connection || {};
+  const lite = window.matchMedia('(max-width: 768px)').matches
+    || connection.saveData === true
+    || /(^|-)2g$/.test(connection.effectiveType || '');
+  const STEP = lite ? 2 : 1;
+  const FRAME_DIR = lite ? 'assets/frames/sm/' : 'assets/frames/lg/';
+  const CONCURRENCY = lite ? 3 : 6;
+
   const frames = new Array(TOTAL_FRAMES);
   const isLoaded = new Array(TOTAL_FRAMES).fill(false);
   let loadedCount = 0;
 
-  // Animation & interpolation state
   let targetProgress = 0;
   let currentProgress = 0;
-  const ease = 0.085; // Butter-smooth interpolation coefficient
+  const ease = 0.085;
   let currentFrameIndex = -1;
-  let needsRedraw = false;
+  let needsRedraw = true;
+  let rafId = 0;
+  let maxAnimScroll = 1;
 
-  // Build frame file path
+  // Only every STEP-th frame exists in the lite set; frame files are numbered from 001
+  const available = [];
+  for (let i = 0; i < TOTAL_FRAMES; i += STEP) available.push(i);
+
   function getFramePath(index) {
-    const frameNum = String(index + 1).padStart(3, '0');
-    return `assets/frames/ezgif-frame-${frameNum}.jpg`;
+    return FRAME_DIR + String(index + 1).padStart(3, '0') + '.webp';
   }
 
-  // Cover image draw calculation
   function drawCoverImage(img) {
-    if (!img) return;
-
     const cw = canvas.width;
     const ch = canvas.height;
-    const iw = img.naturalWidth || img.width || 1920;
-    const ih = img.naturalHeight || img.height || 1080;
-
+    const iw = img.naturalWidth || 1600;
+    const ih = img.naturalHeight || 900;
     const scale = Math.max(cw / iw, ch / ih);
     const dw = iw * scale;
     const dh = ih * scale;
-    const dx = (cw - dw) * 0.5;
-    const dy = (ch - dh) * 0.5;
-
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img, dx, dy, dw, dh);
+    ctx.drawImage(img, (cw - dw) * 0.5, (ch - dh) * 0.5, dw, dh);
   }
 
-  // Fallback to nearest loaded frame if current index is still buffering
+  // Nearest frame that has arrived, so scrubbing never shows a gap
   function getBestAvailableFrame(index) {
     if (isLoaded[index]) return frames[index];
     for (let offset = 1; offset < TOTAL_FRAMES; offset++) {
@@ -57,108 +64,115 @@
 
   function renderFrame(index) {
     const frame = getBestAvailableFrame(index);
-    if (frame) {
-      drawCoverImage(frame);
-    }
+    if (frame) drawCoverImage(frame);
   }
 
-  // Handle window resizing and retina displays
-  function handleResize() {
+  function measureScroll() {
+    const footer = document.getElementById('site-footer');
+    maxAnimScroll = footer
+      ? Math.max(1, footer.offsetTop - window.innerHeight * 0.3)
+      : Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+    wake();
+  }
+
+  function measure() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.round(window.innerWidth * dpr);
     canvas.height = Math.round(window.innerHeight * dpr);
     needsRedraw = true;
+    measureScroll();
   }
 
-  window.addEventListener('resize', handleResize, { passive: true });
-  handleResize();
+  // Coarse-to-fine order: every 32nd frame first, then 16th, 8th ... down to STEP
+  function loadOrder() {
+    const seen = new Set();
+    const order = [];
+    for (let stride = 32; stride >= STEP; stride /= 2) {
+      for (let i = 0; i < TOTAL_FRAMES; i += stride) {
+        if (i % STEP === 0 && !seen.has(i)) {
+          seen.add(i);
+          order.push(i);
+        }
+      }
+    }
+    return order;
+  }
 
-  // Preload all frames
-  function preloadImages() {
-    // 1. Immediately load frame 0 for instant initial visual feedback
-    const firstImg = new Image();
-    firstImg.src = getFramePath(0);
-    frames[0] = firstImg;
-    firstImg.onload = () => {
-      isLoaded[0] = true;
-      loadedCount++;
-      renderFrame(0);
-      currentFrameIndex = 0;
-    };
-
-    // 2. Load all remaining frames
-    for (let i = 0; i < TOTAL_FRAMES; i++) {
-      if (i === 0) continue;
-
+  function loadFrame(index) {
+    return new Promise((resolve) => {
       const img = new Image();
-      img.src = getFramePath(i);
-      frames[i] = img;
-
+      img.decoding = 'async';
       img.onload = () => {
-        isLoaded[i] = true;
+        frames[index] = img;
+        isLoaded[index] = true;
         loadedCount++;
-
-        const percent = Math.round((loadedCount / TOTAL_FRAMES) * 100);
-        if (loaderBar) {
-          loaderBar.style.width = `${percent}%`;
-        }
-
-        if (loadedCount === TOTAL_FRAMES) {
-          setTimeout(() => {
-            if (loader) loader.classList.add('hidden');
-          }, 250);
-        }
+        if (loaderBar) loaderBar.style.width = `${Math.round((loadedCount / available.length) * 100)}%`;
+        if (Math.abs(index - currentFrameIndex) <= 32) needsRedraw = true;
+        wake();
+        resolve();
       };
-
-      img.onerror = () => {
-        console.warn(`Failed to load frame ${i + 1}`);
-      };
-    }
+      img.onerror = resolve;
+      img.src = getFramePath(index);
+    });
   }
 
-  // Compute scroll progress: cut the scroll animation where the footer ends
-  function updateScrollTarget() {
-    const footer = document.getElementById('site-footer');
-    let maxAnimScroll;
+  function preloadImages() {
+    const queue = loadOrder();
+    const first = queue.shift();
 
-    if (footer) {
-      // Scroll animation completes smoothly at frame 240 as the user reaches the footer
-      const footerTop = footer.offsetTop;
-      maxAnimScroll = Math.max(1, footerTop - (window.innerHeight * 0.3));
-    } else {
-      maxAnimScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-    }
-
-    const scrollY = window.scrollY || window.pageYOffset || 0;
-    targetProgress = Math.min(1, Math.max(0, scrollY / maxAnimScroll));
+    // First frame on its own, at high priority, so the hero has its backdrop straight away
+    loadFrame(first).then(() => {
+      const startRest = () => {
+        let active = 0;
+        const next = () => {
+          while (active < CONCURRENCY && queue.length) {
+            active++;
+            loadFrame(queue.shift()).then(() => {
+              active--;
+              if (!queue.length && active === 0) {
+                if (loader) setTimeout(() => loader.classList.add('hidden'), 250);
+              } else {
+                next();
+              }
+            });
+          }
+        };
+        next();
+      };
+      // Let fonts, CSS and above-the-fold images finish before the bulk download
+      if (document.readyState === 'complete') startRest();
+      else window.addEventListener('load', startRest, { once: true });
+    });
   }
 
-  window.addEventListener('scroll', updateScrollTarget, { passive: true });
-
-  // Main 60/120fps Animation Loop with linear interpolation (Lerp)
+  // The loop runs only while the picture is catching up with the scroll position
   function loop() {
-    updateScrollTarget();
+    rafId = 0;
+    const scrollY = window.scrollY || 0;
+    targetProgress = Math.min(1, Math.max(0, scrollY / maxAnimScroll));
 
     const diff = targetProgress - currentProgress;
-    if (Math.abs(diff) > 0.00002) {
-      currentProgress += diff * ease;
-    } else {
-      currentProgress = targetProgress;
-    }
+    currentProgress = Math.abs(diff) > 0.00002 ? currentProgress + diff * ease : targetProgress;
 
-    const frameIndex = Math.min(
-      TOTAL_FRAMES - 1,
-      Math.max(0, Math.round(currentProgress * (TOTAL_FRAMES - 1)))
-    );
-
+    const frameIndex = Math.min(TOTAL_FRAMES - 1, Math.max(0, Math.round(currentProgress * (TOTAL_FRAMES - 1))));
     if (frameIndex !== currentFrameIndex || needsRedraw) {
       renderFrame(frameIndex);
       currentFrameIndex = frameIndex;
       needsRedraw = false;
     }
 
-    requestAnimationFrame(loop);
+    if (currentProgress !== targetProgress) rafId = requestAnimationFrame(loop);
   }
+
+  function wake() {
+    if (!rafId) rafId = requestAnimationFrame(loop);
+  }
+
+  window.addEventListener('scroll', wake, { passive: true });
+  window.addEventListener('resize', measure, { passive: true });
+  // The stack timeline and webfonts change the page height after this runs
+  if ('ResizeObserver' in window) new ResizeObserver(measureScroll).observe(document.body);
+  else window.addEventListener('load', measureScroll, { once: true });
 
   // Selected work: each image drifts slightly inside its frame as it crosses the viewport
   function initHomeProjectsParallax() {
@@ -334,8 +348,8 @@
   }
 
   // Initialize
+  measure();
   preloadImages();
-  requestAnimationFrame(loop);
   initHomeProjectsParallax();
   initContactForm();
   initNavigation();
