@@ -20,7 +20,7 @@
   // Build frame file path
   function getFramePath(index) {
     const frameNum = String(index + 1).padStart(3, '0');
-    return `public/assets/frames/ezgif-frame-${frameNum}.jpg`;
+    return `assets/frames/ezgif-frame-${frameNum}.jpg`;
   }
 
   // Cover image draw calculation

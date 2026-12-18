@@ -13,11 +13,11 @@ A high-performance monorepo housing the production portfolio web application, in
 ```
 .
 ├── apps/
-│   ├── web/                         # Frontend Portfolio Web Application
-│   │   ├── public/
-│   │   │   └── assets/
-│   │   │       ├── frames/          # 240 high-performance canvas video frames
-│   │   │       └── images/          # Production project mockups & system visuals
+│   ├── web/                         # Frontend Portfolio Web Application (single source of truth)
+│   │   ├── assets/
+│   │   │   ├── frames/              # 240 high-performance canvas video frames
+│   │   │   └── images/              # Production project mockups & system visuals
+│   │   ├── api/contact.js           # Vercel serverless contact endpoint (Mailofly)
 │   │   ├── src/
 │   │   │   ├── css/
 │   │   │   │   ├── style.css        # Hero, canvas animation & landing page styles
@@ -29,7 +29,9 @@ A high-performance monorepo housing the production portfolio web application, in
 │   │   ├── index.html               # Main landing page
 │   │   ├── projects.html            # Projects archive showcase
 │   │   ├── resume.html              # Interactive resume preview
-│   │   ├── server.js                # High-performance static dev server with asset aliases
+│   │   ├── build.js                 # Copies pages, src/ and assets/ into dist/ (deploy output)
+│   │   ├── dev-server.js            # Local static dev server (serves apps/web as-is)
+│   │   ├── vercel.json              # Vercel: build into dist/, clean URL rewrites
 │   │   └── package.json             # @portfolio/web package configuration
 │   │
 │   └── backend/                     # Node.js & Firebase Cloud Functions Service

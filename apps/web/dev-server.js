@@ -4,7 +4,8 @@ const path = require('path');
 const url = require('url');
 
 const DEFAULT_PORT = process.env.PORT || 3000;
-const WEB_DIR = __dirname;
+// Optional first argument picks the folder to serve, e.g. `node dev-server.js dist` to preview the build
+const WEB_DIR = path.resolve(__dirname, process.argv[2] || '.');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -40,45 +41,12 @@ const server = http.createServer((req, res) => {
     pathname = '/resume.html';
   }
 
-  // Prevent directory traversal
-  const safePath = path.normalize(pathname).replace(/^(\.\.[\/\\])+/, '');
-  
-  // Resolve file location with automatic smart fallback for organized asset directories
-  let filePath = path.join(WEB_DIR, safePath);
+  // Serve straight from the source folder: same layout as dist/, so paths match production
+  const filePath = path.join(WEB_DIR, path.normalize(pathname));
+  const safePath = pathname;
 
-  if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
-    const filename = path.basename(safePath);
-    
-    // Check in public/assets/frames/ (for 240 video frames)
-    const frameCandidate = path.join(WEB_DIR, 'public', 'assets', 'frames', filename);
-    if (fs.existsSync(frameCandidate)) {
-      filePath = frameCandidate;
-    }
-    // Check in public/assets/images/ (for project visuals, badges, thumbnails)
-    else {
-      const imageCandidate = path.join(WEB_DIR, 'public', 'assets', 'images', filename);
-      if (fs.existsSync(imageCandidate)) {
-        filePath = imageCandidate;
-      }
-      // Check in src/css/
-      else {
-        const cssCandidate = path.join(WEB_DIR, 'src', 'css', filename);
-        if (fs.existsSync(cssCandidate)) {
-          filePath = cssCandidate;
-        }
-        // Check in src/js/
-        else {
-          const jsCandidate = path.join(WEB_DIR, 'src', 'js', filename);
-          if (fs.existsSync(jsCandidate)) {
-            filePath = jsCandidate;
-          }
-        }
-      }
-    }
-  }
-
-  // Security check: ensure path is within WEB_DIR or subdirectories
-  if (!filePath.startsWith(WEB_DIR)) {
+  // Block directory traversal outside the web folder
+  if (filePath !== WEB_DIR && !filePath.startsWith(WEB_DIR + path.sep)) {
     res.statusCode = 403;
     res.end('Forbidden');
     return;

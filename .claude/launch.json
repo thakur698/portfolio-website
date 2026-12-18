@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "web",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["apps/web/dev-server.js"],
+      "port": 3000
+    },
+    {
+      "name": "web-dist",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["apps/web/dev-server.js", "dist"],
+      "port": 3000
+    }
+  ]
+}

@@ -13,7 +13,7 @@ async function sendInquiryNotification(inquiry) {
   // Option 1: Live Mailofly REST API delivery
   if (mailoflyApiKey) {
     try {
-      const response = await fetch('https://api.mailofly.com/v1/emails/send', {
+      const response = await fetch('https://api.mailofly.com/v1/emails', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -21,7 +21,7 @@ async function sendInquiryNotification(inquiry) {
         },
         body: JSON.stringify({
           to: adminEmail,
-          from: 'notifications@mailofly.com',
+          from: adminEmail,
           subject: `[Portfolio Inquiry] ${subject || 'New Project Collaboration'}`,
           text: `New message received from portfolio website:\n\nName: ${name}\nEmail: ${email}\n\nMessage:\n${message}`,
           reply_to: email
