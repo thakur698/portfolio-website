@@ -160,103 +160,39 @@
     requestAnimationFrame(loop);
   }
 
-  // ====================================================
-  // PARALLAX SCROLL EFFECT FOR HOME PROJECTS SHOWCASE
-  // ====================================================
+  // Selected work: each image drifts slightly inside its frame as it crosses the viewport
   function initHomeProjectsParallax() {
-    const cards = Array.from(document.querySelectorAll('.designs-section .project-card'));
-    if (!cards.length) return;
+    const items = Array.from(document.querySelectorAll('.work-item'));
+    if (!items.length || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
-    const cardStates = cards.map((card, idx) => {
-      const img = card.querySelector('.card-img');
-      return {
-        card,
-        img,
-        idx,
-        targetY: 0,
-        currentY: 0,
-        targetImgY: 0,
-        currentImgY: 0,
-        tiltX: 0,
-        tiltY: 0,
-        targetTiltX: 0,
-        targetTiltY: 0,
-        isHovered: false
-      };
-    });
+    const states = items.map((item) => ({ media: item.querySelector('.work-media'), img: item.querySelector('.work-img'), y: 0 }));
+    let visible = new Set();
+    let rafId = 0;
 
-    let windowHeight = window.innerHeight;
-    window.addEventListener('resize', () => { windowHeight = window.innerHeight; }, { passive: true });
-
-    function renderLoop() {
-      const viewportCenter = windowHeight / 2;
-      const isDesktop = window.innerWidth > 900;
-
-      cardStates.forEach(state => {
-        const rect = state.card.getBoundingClientRect();
-
-        if (rect.bottom >= -200 && rect.top <= windowHeight + 200) {
-          const cardCenter = rect.top + rect.height / 2;
-          const progress = (cardCenter - viewportCenter) / (windowHeight / 2);
-          const clamped = Math.max(-1.4, Math.min(1.4, progress));
-
-          // 1. Inner image parallax
-          state.targetImgY = clamped * 50;
-
-          // 2. Staggered card differential parallax on desktop
-          if (isDesktop) {
-            state.targetY = (state.idx % 2 === 1) ? (clamped * 35) : (clamped * -15);
-          } else {
-            state.targetY = 0;
-          }
-        }
-
-        state.currentImgY += (state.targetImgY - state.currentImgY) * 0.12;
-        state.currentY += (state.targetY - state.currentY) * 0.12;
-        state.tiltX += (state.targetTiltX - state.tiltX) * 0.15;
-        state.tiltY += (state.targetTiltY - state.tiltY) * 0.15;
-
-        if (state.img) {
-          const scale = state.isHovered ? 1.1 : 1.05;
-          state.img.style.transform = `translate3d(0, ${state.currentImgY.toFixed(2)}px, 0) scale(${scale})`;
-        }
-
-        const hoverLift = state.isHovered ? -10 : 0;
-        const totalY = state.currentY + hoverLift;
-        state.card.style.transform = `perspective(1200px) rotateX(${state.tiltX.toFixed(2)}deg) rotateY(${state.tiltY.toFixed(2)}deg) translate3d(0, ${totalY.toFixed(2)}px, 0)`;
+    function frame() {
+      rafId = 0;
+      const vh = window.innerHeight;
+      let moving = false;
+      states.forEach((st) => {
+        if (!visible.has(st.media)) return;
+        const r = st.media.getBoundingClientRect();
+        const progress = Math.max(-1, Math.min(1, (r.top + r.height / 2 - vh / 2) / (vh / 2 + r.height / 2)));
+        const target = progress * r.height * 0.06;
+        st.y += (target - st.y) * 0.14;
+        if (Math.abs(target - st.y) > 0.1) moving = true;
+        st.img.style.transform = `translate3d(0, ${st.y.toFixed(2)}px, 0)`;
       });
-
-      requestAnimationFrame(renderLoop);
+      if (moving) rafId = requestAnimationFrame(frame);
     }
 
-    requestAnimationFrame(renderLoop);
+    const wake = () => { if (!rafId && visible.size) rafId = requestAnimationFrame(frame); };
 
-    // Interactive 3D Cursor Tilt & Spotlight Tracking
-    cardStates.forEach(state => {
-      state.card.addEventListener('mouseenter', () => {
-        state.isHovered = true;
-      });
-
-      state.card.addEventListener('mousemove', (e) => {
-        const rect = state.card.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const y = e.clientY - rect.top;
-
-        state.card.style.setProperty('--mouse-x', `${x}px`);
-        state.card.style.setProperty('--mouse-y', `${y}px`);
-
-        const centerX = rect.width / 2;
-        const centerY = rect.height / 2;
-        state.targetTiltX = ((y - centerY) / centerY) * -5;
-        state.targetTiltY = ((x - centerX) / centerX) * 5;
-      });
-
-      state.card.addEventListener('mouseleave', () => {
-        state.isHovered = false;
-        state.targetTiltX = 0;
-        state.targetTiltY = 0;
-      });
-    });
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((e) => (e.isIntersecting ? visible.add(e.target) : visible.delete(e.target)));
+      wake();
+    }, { rootMargin: '120px 0px' });
+    states.forEach((st) => io.observe(st.media));
+    window.addEventListener('scroll', wake, { passive: true });
   }
 
   // Real-time Jaipur / IST studio clock in footer
@@ -284,59 +220,117 @@
   // CONTACT FORM HANDLER (API INTEGRATION)
   // ====================================================
   function initContactForm() {
-    const contactForm = document.getElementById('contact-form');
-    if (!contactForm) return;
+    const form = document.getElementById('contact-form');
+    if (!form) return;
 
-    contactForm.addEventListener('submit', async (e) => {
+    const status = document.getElementById('form-status');
+    const submitBtn = form.querySelector('.btn-submit');
+    const submitLabel = form.querySelector('.btn-submit-label');
+    const fields = {
+      name: document.getElementById('scale-name'),
+      email: document.getElementById('scale-email'),
+      building: document.getElementById('scale-building'),
+      timeline: document.getElementById('scale-timeline'),
+      summary: document.getElementById('scale-summary')
+    };
+
+    function setStatus(text, kind) {
+      status.textContent = text;
+      status.classList.toggle('is-error', kind === 'error');
+      status.classList.toggle('is-success', kind === 'success');
+    }
+
+    function validate() {
+      const problems = [];
+      const checks = [
+        [fields.name, fields.name.value.trim() !== '', 'your name'],
+        [fields.email, /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fields.email.value.trim()), 'a valid email'],
+        [fields.summary, fields.summary.value.trim() !== '', 'a few words about the project']
+      ];
+      checks.forEach(([field, ok, label]) => {
+        field.setAttribute('aria-invalid', ok ? 'false' : 'true');
+        if (!ok) problems.push({ field, label });
+      });
+      return problems;
+    }
+
+    Object.values(fields).forEach((field) => {
+      field.addEventListener('input', () => field.removeAttribute('aria-invalid'));
+    });
+
+    form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      
-      const name = document.getElementById('scale-name').value;
-      const email = document.getElementById('scale-email').value;
-      const building = document.getElementById('scale-building').value;
-      const timeline = document.getElementById('scale-timeline').value;
-      const stack = document.getElementById('scale-stack').value;
-      const summary = document.getElementById('scale-summary').value;
-      const submitBtn = contactForm.querySelector('.scale-submit-btn');
 
-      // Construct a unified message detailing their project context
-      const message = `
-What are we building: ${building}
-Estimated timeline: ${timeline}
-Core tech stack: ${stack}
-Project Summary: ${summary}
-      `.trim();
+      const problems = validate();
+      if (problems.length) {
+        setStatus(`Please add ${problems.map((p) => p.label).join(', ')}.`, 'error');
+        problems[0].field.focus();
+        return;
+      }
+
+      const message = [
+        `What it is: ${fields.building.value}`,
+        `When: ${fields.timeline.value}`,
+        '',
+        fields.summary.value.trim()
+      ].join('\n');
+
+      submitBtn.disabled = true;
+      submitLabel.textContent = 'Sending…';
+      setStatus('', null);
 
       try {
-        if (submitBtn) submitBtn.style.opacity = '0.5';
-        
-        // Use relative URL if on same origin, or fallback to dev server port 5000
+        // Local dev runs the Express backend on :5000; production uses the Vercel function
         const apiUrl = window.location.hostname === 'localhost' ? 'http://localhost:5000/api/contact' : '/api/contact';
-        
         const response = await fetch(apiUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            name,
-            email,
-            subject: 'Portfolio Project Inquiry',
+            name: fields.name.value.trim(),
+            email: fields.email.value.trim(),
+            subject: `Portfolio: ${fields.building.value}`,
             message
           })
         });
+        const data = await response.json().catch(() => ({}));
 
-        const data = await response.json();
-        if (data.success) {
-          alert('Inquiry received! I will reach out shortly.');
-          contactForm.reset();
+        if (response.ok && data.success) {
+          setStatus('Thanks, your message is on its way. I usually reply within a day.', 'success');
+          form.reset();
         } else {
-          alert('Failed to send inquiry: ' + (data.error || 'Unknown error'));
+          setStatus('The message didn’t send. Please try again, or email therealthakur.10@gmail.com.', 'error');
         }
       } catch (err) {
-        console.error(err);
-        alert('Could not send inquiry. Please ensure the backend is running or try again later.');
+        setStatus('Couldn’t reach the server. Check your connection, or email therealthakur.10@gmail.com.', 'error');
       } finally {
-        if (submitBtn) submitBtn.style.opacity = '1';
+        submitBtn.disabled = false;
+        submitLabel.textContent = 'Send message';
       }
     });
+  }
+
+  // Mobile menu and back-to-top
+  function initNavigation() {
+    const toggle = document.getElementById('nav-toggle');
+    const links = document.getElementById('nav-links');
+    if (toggle && links) {
+      const setOpen = (open) => {
+        links.classList.toggle('is-open', open);
+        toggle.setAttribute('aria-expanded', String(open));
+        toggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+      };
+      toggle.addEventListener('click', () => setOpen(!links.classList.contains('is-open')));
+      links.addEventListener('click', (e) => { if (e.target.closest('a')) setOpen(false); });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && links.classList.contains('is-open')) {
+          setOpen(false);
+          toggle.focus();
+        }
+      });
+    }
+
+    const backToTop = document.getElementById('back-to-top');
+    if (backToTop) backToTop.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
   }
 
   // Initialize
@@ -344,4 +338,5 @@ Project Summary: ${summary}
   requestAnimationFrame(loop);
   initHomeProjectsParallax();
   initContactForm();
+  initNavigation();
 })();
